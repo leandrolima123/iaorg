@@ -431,6 +431,7 @@ export function accessSummary(store, agent) {
 // ---------------- ferramentas por agente ----------------
 const T = (name, description, properties = {}, required = []) => ({ name, description, input_schema: { type: 'object', properties, required } });
 const S = (description) => ({ type: 'string', description });
+const REVISAR = { type: 'boolean', description: 'true quando você não tem certeza da resposta (informação que não está na base, assunto delicado, promessa de prazo ou valor): a resposta vai para aprovação de uma pessoa em vez de sair na hora. Com o envio automático ligado, use só nesses casos.' };
 
 export function toolsFor(store, agent) {
   const tools = [];
@@ -457,7 +458,7 @@ export function toolsFor(store, agent) {
   }
   if (can(store, agent, 'resend', 'send')) {
     tools.push(
-      T('email_reply', 'Responde um e-mail recebido para o cliente. O destinatário é escolhido automaticamente (Reply-To, remetente ou, em e-mails de formulário/noreply, o cliente citado no corpo). Use "to" só para escolher outro endereço que apareça no próprio e-mail.', { email_id: S('id do e-mail recebido'), text: S('Texto da resposta, completo e assinado'), to: S('Opcional: endereço do cliente citado no e-mail, se o automático estiver errado') }, ['email_id', 'text']),
+      T('email_reply', 'Responde um e-mail recebido para o cliente. O destinatário é escolhido automaticamente (Reply-To, remetente ou, em e-mails de formulário/noreply, o cliente citado no corpo). Use "to" só para escolher outro endereço que apareça no próprio e-mail.', { email_id: S('id do e-mail recebido'), text: S('Texto da resposta, completo e assinado'), to: S('Opcional: endereço do cliente citado no e-mail, se o automático estiver errado'), revisar: REVISAR }, ['email_id', 'text']),
       T('email_send', 'Envia um e-mail novo pelo remetente da empresa.', { to: S('E-mail do destinatário'), subject: S('Assunto'), text: S('Corpo do e-mail') }, ['to', 'subject', 'text']),
     );
   }
@@ -515,7 +516,7 @@ export function toolsFor(store, agent) {
   }
   if (can(store, agent, 'crisp', 'reply')) {
     tools.push(
-      T('chat_reply', 'Responde o cliente no chat do site, como operador.', { session_id: S('session_id'), text: S('Mensagem para o cliente') }, ['session_id', 'text']),
+      T('chat_reply', 'Responde o cliente no chat do site, como operador.', { session_id: S('session_id'), text: S('Mensagem para o cliente'), revisar: REVISAR }, ['session_id', 'text']),
       T('chat_note', 'Deixa uma nota interna na conversa (o cliente não vê).', { session_id: S('session_id'), text: S('Nota interna') }, ['session_id', 'text']),
     );
   }
@@ -529,7 +530,7 @@ export function toolsFor(store, agent) {
     );
   }
   if (can(store, agent, 'whatsapp', 'reply')) {
-    tools.push(T('whatsapp_reply', 'Responde o cliente no WhatsApp (texto). Só funciona até 24 h depois da última mensagem do cliente; fora disso, escale.', { telefone: S('Telefone do cliente (com DDI)'), text: S('Mensagem para o cliente: curta, sem markdown pesado') }, ['telefone', 'text']));
+    tools.push(T('whatsapp_reply', 'Responde o cliente no WhatsApp (texto). Só funciona até 24 h depois da última mensagem do cliente; fora disso, escale.', { telefone: S('Telefone do cliente (com DDI)'), text: S('Mensagem para o cliente: curta, sem markdown pesado'), revisar: REVISAR }, ['telefone', 'text']));
   }
   if (can(store, agent, 'postgres', 'read')) {
     tools.push(
@@ -720,7 +721,8 @@ export async function executeIntegrationTool(rt, agent, name, input, taskHint, o
   const channel = OUTBOUND[name];
   if (channel && !opts.approved) {
     const perm = { email_reply: ['resend', 'send'], email_send: ['resend', 'send'], gmail_send: ['gmail', 'send'], chat_reply: ['crisp', 'reply'], whatsapp_reply: ['whatsapp', 'reply'] }[name];
-    if (can(store, agent, ...perm) && (opts.forceApproval || profileOf(agent).sendMode[channel] !== 'auto')) return queueApproval(rt, agent, name, input);
+    // envio automático, mas o agente pode pedir revisão quando não tem certeza da resposta
+    if (can(store, agent, ...perm) && (opts.forceApproval || input.revisar === true || profileOf(agent).sendMode[channel] !== 'auto')) return queueApproval(rt, agent, name, input);
   }
   if (ADS_CHANGES.has(name) && !opts.approved) {
     if (!can(store, agent, 'google_ads', 'manage')) return deny('ajustar campanhas do Google Ads');
